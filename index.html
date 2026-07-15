@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OptimizedStudying</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.0.0/dist/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#f4f1ea;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#2c2c2a;padding:20px}
+  .card{max-width:460px;margin:0 auto;background:#fff;border:0.5px solid #e2ded3;border-radius:16px;overflow:hidden}
+  .head{padding:28px 28px 22px;border-bottom:0.5px solid #eee7db}
+  .brand{font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#9a958a;margin-bottom:16px}
+  .verdict{font-family:Georgia,'Times New Roman',serif;font-size:34px;font-weight:500;line-height:1.05}
+  .vsub{margin-top:10px;font-size:14px;color:#6b6862;line-height:1.5}
+  .body{padding:8px 28px 24px}
+  .row{display:flex;align-items:center;gap:14px;padding:16px 0;border-bottom:0.5px solid #eee7db}
+  .row:last-child{border-bottom:none}
+  .ic{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .ic i{font-size:20px}
+  .mid{flex:1}
+  .lab{font-size:15px;color:#2c2c2a}
+  .sub{font-size:13px;color:#6b6862;margin-top:1px}
+  .val{text-align:right;font-size:20px;font-weight:500;color:#2c2c2a}
+  .dot{display:block;width:8px;height:8px;border-radius:50%;margin:3px 0 0 auto}
+  .foot{padding:14px 28px;background:#faf8f2;border-top:0.5px solid #eee7db;display:flex;justify-content:space-between;font-size:12px;color:#9a958a}
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <div class="brand">OptimizedStudying</div>
+      <div class="verdict" id="verdict" style="color:#9a958a">Loading…</div>
+      <div class="vsub" id="vsub">Fetching the latest readings.</div>
+    </div>
+    <div class="body" id="rows"></div>
+    <div class="foot"><span id="updated">—</span><span>Fairfield Library · Room 2</span></div>
+  </div>
+
+<script>
+  const CHANNEL_ID = "3427742";
+  const READ_KEY   = "UHF2S4WMJS098ZVQ";
+
+  // ===== thresholds - keep these matched to your ESP32 sketch =====
+  const lightGreenMin = 1500, lightYellowMin = 500;
+  const soundGreenMax = 500,  soundYellowMax = 1500;
+  const tempGLow = 20, tempGHigh = 25, tempYLow = 17, tempYHigh = 28;
+  const humGLow = 30, humGHigh = 50, humYLow = 20, humYHigh = 60;
+  // ================================================================
+
+  const dotColor = s => s === 0 ? "#199e70" : s === 1 ? "#c98500" : "#e24b4a";
+  const tint     = s => s === 0 ? "#e1f5ee" : s === 1 ? "#faeeda" : "#fcebeb";
+
+  const lightStatus = v => v >= lightGreenMin ? 0 : v >= lightYellowMin ? 1 : 2;
+  const soundStatus = v => v <= soundGreenMax ? 0 : v <= soundYellowMax ? 1 : 2;
+  const bandStatus  = (v,gL,gH,yL,yH) => (v>=gL&&v<=gH)?0:(v>=yL&&v<=yH)?1:2;
+
+  const lightWord = s => s===0?"Bright enough":s===1?"A little dim":"Too dark";
+  const soundWord = s => s===0?"Nice and quiet":s===1?"Some noise":"Too loud";
+  const tempWord  = s => s===0?"Comfortable":s===1?"A bit off":"Uncomfortable";
+  const humWord   = s => s===0?"Just right":s===1?"Slightly off":"Uncomfortable";
+
+  function rowHTML(icon, label, word, value, status) {
+    return `<div class="row">
+      <div class="ic" style="background:${tint(status)}"><i class="ti ${icon}" style="color:${dotColor(status)}"></i></div>
+      <div class="mid"><div class="lab">${label}</div><div class="sub">${word}</div></div>
+      <div class="val">${value}<span class="dot" style="background:${dotColor(status)}"></span></div>
+    </div>`;
+  }
+
+  async function load() {
+    try {
+      const url = `https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds.json?api_key=${READ_KEY}&results=1`;
+      const res = await fetch(url);
+      const data = await res.json();
+      const feed = data.feeds[data.feeds.length - 1];
+
+      const light = parseFloat(feed.field1);
+      const sound = parseFloat(feed.field2);
+      const temp  = parseFloat(feed.field3);
+      const hum   = parseFloat(feed.field4);
+
+      const ls = lightStatus(light);
+      const ss = soundStatus(sound);
+      const ts = bandStatus(temp, tempGLow, tempGHigh, tempYLow, tempYHigh);
+      const hs = bandStatus(hum,  humGLow,  humGHigh,  humYLow,  humYHigh);
+
+      const good = (ls===0)+(ss===0)+(ts===0)+(hs===0);
+      const bad  = (ls===2)+(ss===2)+(ts===2)+(hs===2);
+      let verdict, vColor, vSub;
+      if (bad >= 2)      { verdict="Not ideal";     vColor="#e24b4a"; vSub="A couple of conditions are off. You might look elsewhere."; }
+      else if (bad === 1){ verdict="Okay to study"; vColor="#c98500"; vSub="Mostly fine, with one condition worth noting."; }
+      else if (good >= 3){ verdict="Good to study"; vColor="#199e70"; vSub="Conditions here are comfortable right now."; }
+      else               { verdict="Okay to study"; vColor="#c98500"; vSub="Conditions are acceptable right now."; }
+
+      document.getElementById("verdict").textContent = verdict;
+      document.getElementById("verdict").style.color = vColor;
+      document.getElementById("vsub").textContent = vSub;
+
+      document.getElementById("rows").innerHTML =
+        rowHTML("ti-bulb","Light",lightWord(ls),Math.round(light),ls) +
+        rowHTML("ti-volume","Sound",soundWord(ss),Math.round(sound),ss) +
+        rowHTML("ti-temperature","Temperature",tempWord(ts),temp.toFixed(1)+"°",ts) +
+        rowHTML("ti-droplet","Humidity",humWord(hs),Math.round(hum)+"%",hs);
+
+      const t = new Date(feed.created_at);
+      document.getElementById("updated").textContent = "Updated " + t.toLocaleTimeString();
+    } catch (e) {
+      document.getElementById("verdict").textContent = "Can't reach sensor";
+      document.getElementById("vsub").textContent = "No recent data. The device may be offline.";
+    }
+  }
+
+  load();
+  setInterval(load, 20000);
+</script>
+</body>
+</html>
